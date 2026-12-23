@@ -3,6 +3,7 @@ import { Icone } from '../componentes/Icone';
 import { EscolherConta } from '../componentes/EscolherConta';
 import { apagarMovimento, guardarComRepeticao, guardarMovimento, lerConfig } from '../dados/db';
 import { vibrar } from '../interacao';
+import { abrirTeclado } from '../nativo';
 import { acertosDoDia, efeito, momentoRegisto, porExplicar, type PorExplicar } from '../dominio/contas';
 import { hojeISO, isoParaPt } from '../dominio/datas';
 import { centParaTexto, lerValor } from '../dominio/dinheiro';
@@ -64,7 +65,7 @@ export function FormMovimento({ movimento, explicar, contaInicial, movimentos, a
   const jaIncluido = respostaSaldo ?? sugestao;
 
   useEffect(() => {
-    if (!movimento) campoValor.current?.focus();
+    if (!movimento) { campoValor.current?.focus(); abrirTeclado(); }
   }, []);
 
   useEffect(() => {

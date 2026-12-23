@@ -1,0 +1,91 @@
+name: APK
+on:
+  push:
+    branches: [main, 'feat/apk*']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: { group: 'apk-${{ github.ref }}', cancel-in-progress: true }
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm test
+
+  emulador:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - run: npm ci
+      - run: npm run build:apk
+      - run: chmod +x gradlew && ./gradlew assembleDebug --console=plain
+        working-directory: android
+      - name: Ativar KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: node scripts/testar-apk.mjs android/app/build/outputs/apk/debug/app-debug.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: capturas, path: capturas, if-no-files-found: ignore }
+
+  publicar:
+    if: github.ref == 'refs/heads/main'
+    needs: [testes, emulador]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - id: ver
+        env:
+          CHAVE: ${{ secrets.KEYSTORE_BASE64 }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(node -p "require('./package.json').version")
+          echo "v=$V" >> "$GITHUB_OUTPUT"
+          if [ -z "$CHAVE" ]; then echo "::warning::Faltam os segredos da chave: APK não publicado."
+          elif gh release view "v$V" >/dev/null 2>&1; then echo "::notice::A versão $V já está publicada."
+          else echo "fazer=sim" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/setup-node@v4
+        if: steps.ver.outputs.fazer
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v4
+        if: steps.ver.outputs.fazer
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - if: steps.ver.outputs.fazer
+        run: npm ci && npm run build:apk
+      - name: Compilar, assinar e publicar
+        if: steps.ver.outputs.fazer
+        env:
+          CHAVE: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_SENHA: ${{ secrets.KEYSTORE_SENHA }}
+          KEYSTORE_FICHEIRO: ${{ runner.temp }}/mealheiro.p12
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ steps.ver.outputs.v }}
+        run: |
+          printf %s "$CHAVE" | base64 -d > "$KEYSTORE_FICHEIRO"
+          (cd android && chmod +x gradlew && ./gradlew assembleRelease --console=plain)
+          APK="$RUNNER_TEMP/Mealheiro-$V.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "$APK"
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$APK"
+          gh release create "v$V" "$APK" --target "$GITHUB_SHA" --title "Mealheiro $V" --notes "App Android. Descarrega o ficheiro .apk e abre-o no telemóvel."
+      - if: always()
+        run: rm -f "$RUNNER_TEMP/mealheiro.p12"

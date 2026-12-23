@@ -6,3 +6,5 @@ promo/node_modules
 promo/saida
 promo/frames
 .vite
+*.p12
+*.jks

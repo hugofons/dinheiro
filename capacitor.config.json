@@ -1,0 +1,7 @@
+{
+  "appId": "io.github.hugofons.mealheiro",
+  "appName": "Mealheiro",
+  "webDir": "dist",
+  "backgroundColor": "#0b0205",
+  "plugins": { "SystemBars": { "style": "DARK", "insetsHandling": "css" } }
+}

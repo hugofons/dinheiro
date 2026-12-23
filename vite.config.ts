@@ -5,12 +5,13 @@ import { readFileSync } from 'node:fs';
 
 const versao = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   base: process.env.BASE ?? '/',
   define: { __VERSAO__: JSON.stringify(versao) },
   plugins: [
     preact(),
     VitePWA({
+      disable: mode === 'apk', // no APK, um service worker podia mostrar uma versão antiga depois de atualizar
       registerType: 'autoUpdate',
       manifest: {
         name: 'Mealheiro',
@@ -36,4 +37,4 @@ export default defineConfig({
     }),
   ],
   test: { environment: 'node' },
-} as any);
+} as any));

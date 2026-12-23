@@ -1,5 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useRef, useState } from 'preact/hooks';
+import { fecharComAnimacao, Folha } from '../componentes/Folha';
+import { entregarFicheiro, nativo } from '../nativo';
 import { gravarConfig, guardarCategoria, lancarFixos, lerConfig } from '../dados/db';
 import { importarCsv, reporCopia } from '../dados/importar';
 import { gerarCopia } from '../dominio/copia';
@@ -19,20 +21,18 @@ export function Definicoes({ movimentos, categorias, contas, acertos, fixos }: P
   const [mensagem, setMensagem] = useState<{ texto: string; erro?: boolean } | null>(null);
   const ficheiro = useRef<HTMLInputElement>(null);
 
-  function descarregar(conteudo: string, tipo: string, extensao: string) {
-    const blob = new Blob([conteudo], { type: `${tipo};charset=utf-8` });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `mealheiro-${hojeISO()}.${extensao}`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-
-  async function guardarCopia() {
-    descarregar(gerarCopia({ contas, categorias, movimentos, acertos, fixos }), 'application/json', 'json');
-    await gravarConfig('ultimaExportacao', Date.now());
-    setMensagem({ texto: `Cópia criada, com ${movimentos.length} movimentos e ${contas.length} ${contas.length === 1 ? 'conta' : 'contas'}. Guarda o ficheiro fora do telemóvel.` });
+  async function exportar(completa: boolean) {
+    try {
+      const feito = completa
+        ? await entregarFicheiro(`mealheiro-${hojeISO()}.json`, gerarCopia({ contas, categorias, movimentos, acertos, fixos }), 'application/json')
+        : await entregarFicheiro(`mealheiro-${hojeISO()}.csv`, gerarCsv(movimentos, categorias, contas, acertos), 'text/csv');
+      if (!feito) return; // cancelou a partilha
+      if (!completa) { setMensagem({ texto: 'Ficheiro para Excel criado.' }); return; }
+      await gravarConfig('ultimaExportacao', Date.now());
+      setMensagem({ texto: `Cópia criada, com ${movimentos.length} movimentos e ${contas.length} ${contas.length === 1 ? 'conta' : 'contas'}. Guarda o ficheiro fora do telemóvel.` });
+    } catch {
+      setMensagem({ texto: 'Não foi possível criar o ficheiro. Tenta outra vez.', erro: true });
+    }
   }
 
   async function importar(f: File) {
@@ -57,8 +57,12 @@ export function Definicoes({ movimentos, categorias, contas, acertos, fixos }: P
       setErroNome('Já existe uma categoria com este nome');
       return;
     }
-    await guardarCategoria({ ...edicao, nome });
-    setEdicao(null);
+    try {
+      await guardarCategoria({ ...edicao, nome });
+      fecharComAnimacao(document.querySelector('.folha'), () => setEdicao(null));
+    } catch {
+      setErroNome('Não foi possível guardar. Tenta outra vez.');
+    }
   }
 
   const abrirEdicao = (e: Edicao) => { setErroNome(''); setEdicao(e); };
@@ -95,21 +99,17 @@ export function Definicoes({ movimentos, categorias, contas, acertos, fixos }: P
         <p class="nota">Última cópia: <strong>{ultima ? isoParaPt(hojeISO(new Date(ultima))) : 'nunca'}</strong></p>
         <div class="acoes">
           <button class="btn-secundario" onClick={() => ficheiro.current?.click()}>Repor cópia</button>
-          <button class="btn-principal" onClick={guardarCopia}>Guardar cópia</button>
+          <button class="btn-principal" onClick={() => exportar(true)}>Guardar cópia</button>
         </div>
-        <button class="btn-texto" onClick={() => descarregar(gerarCsv(movimentos, categorias, contas, acertos), 'text/csv', 'csv')}>Exportar para Excel (CSV)</button>
-        <input ref={ficheiro} type="file" accept=".json,.csv,application/json,text/csv" hidden onChange={(e) => e.currentTarget.files?.[0] && importar(e.currentTarget.files[0])} />
+        <button class="btn-texto" onClick={() => exportar(false)}>Exportar para Excel (CSV)</button>
+        <input ref={ficheiro} type="file" accept={nativo ? undefined : '.json,.csv,application/json,text/csv'} hidden onChange={(e) => e.currentTarget.files?.[0] && importar(e.currentTarget.files[0])} />
         {mensagem && <p class={mensagem.erro ? 'erro' : 'sucesso'} role="status">{mensagem.texto}</p>}
       </section>
 
       <p class="versao">Mealheiro · versão {__VERSAO__}</p>
 
       {edicao && (
-        <div class="folha-fundo" onClick={(e) => e.target === e.currentTarget && setEdicao(null)}>
-          <form class="folha" onSubmit={guardarEdicao} noValidate>
-            <header class="folha-cabecalho">
-              <h2>{edicao.id ? 'Editar categoria' : 'Nova categoria'}</h2>
-            </header>
+        <Folha titulo={edicao.id ? 'Editar categoria' : 'Nova categoria'} fechar={() => setEdicao(null)} aoSubmeter={guardarEdicao}>
             <label class="campo">
               <span>Nome</span>
               <input value={edicao.nome} maxLength={30} autoFocus onInput={(e) => setEdicao({ ...edicao, nome: e.currentTarget.value })} />
@@ -131,11 +131,9 @@ export function Definicoes({ movimentos, categorias, contas, acertos, fixos }: P
               </label>
             )}
             <div class="acoes">
-              <button type="button" class="btn-secundario" onClick={() => setEdicao(null)}>Cancelar</button>
               <button type="submit" class="btn-principal">Guardar</button>
             </div>
-          </form>
-        </div>
+        </Folha>
       )}
     </>
   );

@@ -38,7 +38,7 @@ const FORMAS = [
 const FUNDO = '#2a0610';
 
 /** @param escala fração do quadrado ocupada pelo desenho (o maskable precisa de margem extra). */
-function png(tam, { arredondado, escala }) {
+function png(tam, { arredondado, escala, transparente = false }) {
   const raw = Buffer.alloc((tam * 4 + 1) * tam);
   const S = 4;
   const fundo = hex(FUNDO);
@@ -56,8 +56,9 @@ function png(tam, { arredondado, escala }) {
           // coordenadas na grelha 96, centradas e escaladas
           const gx = 48 + ((X / tam) * 96 - 48) / escala;
           const gy = 48 + ((Y / tam) * 96 - 48) / escala;
-          let c = fundo;
+          let c = transparente ? null : fundo;
           for (let i = 0; i < FORMAS.length; i++) if (FORMAS[i].dentro(gx, gy)) c = cores[i];
+          if (!c) continue;
           r += c[0]; g += c[1]; b += c[2]; a += 255;
         }
       }
@@ -80,4 +81,13 @@ writeFileSync('public/icons/icon-192.png', png(192, { arredondado: true, escala:
 writeFileSync('public/icons/icon-512.png', png(512, { arredondado: true, escala: 1 }));
 writeFileSync('public/icons/icon-maskable-512.png', png(512, { arredondado: false, escala: 0.8 }));
 writeFileSync('public/icons/apple-touch-icon.png', png(180, { arredondado: false, escala: 0.92 }));
+
+// Android: ícone antigo e camada da frente do ícone adaptável (108dp, com o desenho dentro da zona segura).
+const RES = 'android/app/src/main/res';
+for (const [densidade, k] of [['mdpi', 1], ['hdpi', 1.5], ['xhdpi', 2], ['xxhdpi', 3], ['xxxhdpi', 4]]) {
+  const normal = png(48 * k, { arredondado: true, escala: 1 });
+  writeFileSync(`${RES}/mipmap-${densidade}/ic_launcher.png`, normal);
+  writeFileSync(`${RES}/mipmap-${densidade}/ic_launcher_round.png`, normal);
+  writeFileSync(`${RES}/mipmap-${densidade}/ic_launcher_foreground.png`, png(108 * k, { arredondado: false, escala: 0.75, transparente: true }));
+}
 console.log('ícones gerados');

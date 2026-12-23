@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { Icone } from './componentes/Icone';
+import { ligarNativo, procurarAtualizacao, type Atualizacao } from './nativo';
 import { db, lancarFixos } from './dados/db';
 import type { PorExplicar } from './dominio/contas';
 import { chaveMes, mesAtual, mesDe, type Mes } from './dominio/datas';
@@ -33,6 +34,23 @@ export function App() {
   // O atalho "Novo gasto" abre com ?ecra=novo; tira-se do endereço para não voltar a abrir ao recarregar.
   useEffect(() => {
     if (ecraPedido === 'novo') history.replaceState(null, '', location.pathname);
+  }, []);
+
+  // Na app Android: botão voltar, atalho "Novo gasto" e aviso de versão nova.
+  const [atualizacao, setAtualizacao] = useState<Atualizacao | null>(null);
+  const separador = useRef(sep);
+  separador.current = sep;
+  useEffect(() => {
+    procurarAtualizacao(__VERSAO__).then(setAtualizacao);
+    return ligarNativo({
+      novo: () => { setSep('mes'); setForm({}); },
+      voltar: () => {
+        if (document.querySelector('.folha-fundo')) dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        else if (separador.current !== 'mes') setSep('mes');
+        else return false;
+        return true;
+      },
+    });
   }, []);
 
   // Os fixos também entram quando a app volta a ficar visível, porque pode ficar dias aberta em segundo plano.
@@ -75,6 +93,11 @@ export function App() {
       </div>
 
       <main class="conteudo" key={sep === 'mes' ? `mes-${chaveMes(mes)}` : sep}>
+        {atualizacao && sep === 'mes' && (
+          <a class="aviso aviso-ok" href={atualizacao.url} target="_blank" rel="noreferrer">
+            <span>Há uma versão nova ({atualizacao.versao}). <strong>Toca para descarregar.</strong></span>
+          </a>
+        )}
         {sep === 'mes' && (
           <MesEcra mes={mes} setMes={setMes} {...dados}
             contaId={contaId} setContaId={setContaId} explicar={(p) => setForm({ explicar: p })}

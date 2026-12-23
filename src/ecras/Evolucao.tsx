@@ -1,5 +1,6 @@
 import { BarController, BarElement, CategoryScale, Chart, Legend, LinearScale, LineController, LineElement, PointElement, Tooltip } from 'chart.js';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { FiltroConta } from '../componentes/EscolherConta';
 import { hojeISO, mesAtual, nomeMesCurto, nomeMesSo, somarMeses } from '../dominio/datas';
 import { formatarEuros } from '../dominio/dinheiro';
 import { serieMeses, variacao } from '../dominio/resumos';
@@ -18,10 +19,11 @@ const animacaoGrafico = () =>
 
 export function Evolucao({ movimentos, categorias, contas, acertos }: Props) {
   const [categoriaId, setCategoriaId] = useState('');
+  const [contaId, setContaId] = useState('');
   const canvas = useRef<HTMLCanvasElement>(null);
   const canvasPat = useRef<HTMLCanvasElement>(null);
   const atual = mesAtual();
-  const serie = serieMeses(movimentos, atual, 12, categoriaId || undefined);
+  const serie = serieMeses(contaId ? movimentos.filter((m) => m.contaId === contaId) : movimentos, atual, 12, categoriaId || undefined);
   const categoria = categorias.find((c) => c.id === categoriaId);
 
   const media = Math.round(serie.reduce((s, p) => s + p.gastos, 0) / serie.length);
@@ -103,7 +105,7 @@ export function Evolucao({ movimentos, categorias, contas, acertos }: Props) {
       },
     });
     return () => grafico.destroy();
-  }, [movimentos, categoriaId, categorias]);
+  }, [movimentos, categoriaId, categorias, contaId]);
 
   const despesas = categorias.filter((c) => c.tipo === 'despesa');
 
@@ -121,6 +123,8 @@ export function Evolucao({ movimentos, categorias, contas, acertos }: Props) {
         </div>
         <div class="grafico"><canvas ref={canvasPat} aria-label="Gráfico do total das contas nos últimos 12 meses" role="img" /></div>
       </section>
+
+      <FiltroConta contas={contas} valor={contaId} mudar={setContaId} />
 
       <label class="campo seletor">
         <span class="sr">Categoria</span>

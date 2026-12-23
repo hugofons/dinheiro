@@ -23,6 +23,9 @@ export default defineConfig({
         theme_color: '#0b0205',
         start_url: '.',
         scope: '.',
+        shortcuts: [
+          { name: 'Novo gasto', short_name: 'Novo gasto', url: './?ecra=novo', icons: [{ src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' }] },
+        ],
         icons: [
           { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png' },

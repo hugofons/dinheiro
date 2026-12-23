@@ -1,6 +1,6 @@
 import { render } from 'preact';
 import { App } from './app';
-import { db, garantirDadosIniciais } from './dados/db';
+import { db, garantirDadosIniciais, lancarFixos } from './dados/db';
 import './estilo.css';
 import './temas.css';
 
@@ -28,6 +28,7 @@ async function arrancar() {
     );
     return;
   }
+  await lancarFixos().catch(() => {}); // um fixo com problemas não pode impedir a app de abrir
   navigator.storage?.persist?.().catch(() => {});
   render(<App />, raiz);
 }

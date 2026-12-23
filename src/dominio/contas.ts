@@ -74,3 +74,49 @@ export function seriePatrimonio(contas: Conta[], movs: Movimento[], acertos: Ace
   }
   return serie;
 }
+
+export type PorExplicar = { acertoId: string; contaId: string; data: string; desde: string; valorCent: number };
+
+/**
+ * Dinheiro que entrou (+) ou saiu (−) entre dois acertos da mesma conta sem estar registado.
+ * Vários acertos no mesmo dia valem como um só (o último). O primeiro acerto é o saldo inicial: não há o que explicar.
+ */
+export function porExplicar(contas: Conta[], movs: Movimento[], acertos: Acerto[]): PorExplicar[] {
+  const lista: PorExplicar[] = [];
+  for (const c of contas) {
+    if (c.tipo === 'investimento') continue; // subidas e descidas não são gastos nem receitas
+    const dias: { ultimo: Acerto; ignorado: number }[] = [];
+    for (const a of acertos.filter((x) => x.contaId === c.id).sort(ordemAcerto)) {
+      const d = dias[dias.length - 1];
+      if (d && d.ultimo.data === a.data) {
+        d.ultimo = a;
+        d.ignorado += a.ignoradoCent ?? 0;
+      } else dias.push({ ultimo: a, ignorado: a.ignoradoCent ?? 0 });
+    }
+    for (let i = 1; i < dias.length; i++) {
+      const { ultimo, ignorado } = dias[i];
+      const anterior = dias[i - 1].ultimo;
+      let falta = ultimo.saldoCent - anterior.saldoCent;
+      for (const m of movs) if (depoisDe(m, anterior) && !depoisDe(m, ultimo)) falta -= efeito(m, c.id);
+      if (Math.sign(ignorado) === Math.sign(falta)) falta = Math.abs(falta) <= Math.abs(ignorado) ? 0 : falta - ignorado;
+      if (falta !== 0) lista.push({ acertoId: ultimo.id, contaId: c.id, data: ultimo.data, desde: anterior.data, valorCent: falta });
+    }
+  }
+  return lista.sort((a, b) => (a.data < b.data ? 1 : a.data > b.data ? -1 : 0));
+}
+
+/** Acertos feitos nesse dia em alguma destas contas. */
+export function acertosDoDia(acertos: Acerto[], contaIds: (string | undefined)[], data: string): Acerto[] {
+  return acertos.filter((a) => a.data === data && contaIds.includes(a.contaId));
+}
+
+/**
+ * `criadoEm` a guardar num movimento, conforme o saldo acertado nesse dia já o incluía (fica antes do acerto) ou não (fica depois).
+ */
+export function momentoRegisto(doDia: Acerto[], incluido: boolean, base: number, agora = Date.now()): number {
+  if (doDia.length === 0) return base;
+  const momentos = doDia.map((a) => a.criadoEm);
+  if (incluido) return Math.min(base, Math.min(...momentos) - 1);
+  const ultimo = Math.max(...momentos);
+  return base > ultimo ? base : Math.max(agora, ultimo + 1);
+}

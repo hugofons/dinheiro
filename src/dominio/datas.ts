@@ -42,6 +42,12 @@ export function hojeISO(hoje: Date = new Date()): string {
   return `${hoje.getFullYear()}-${p2(hoje.getMonth() + 1)}-${p2(hoje.getDate())}`;
 }
 
+/** Data do dia `dia` nesse mês; se o mês for mais curto, o último dia. */
+export function diaNoMes(m: Mes, dia: number): string {
+  const ultimo = new Date(m.ano, m.mes, 0).getDate();
+  return `${chaveMes(m)}-${p2(Math.min(dia, ultimo))}`;
+}
+
 export function isoParaPt(d: string): string {
   return `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
 }

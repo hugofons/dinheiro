@@ -18,6 +18,7 @@ jobs:
       - run: npm test
 
   emulador:
+    strategy: { fail-fast: false, matrix: { api: [35, 36] } }
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -36,7 +37,7 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: ${{ matrix.api }}
           arch: x86_64
           target: google_apis
           profile: pixel_6
@@ -44,7 +45,7 @@ jobs:
           script: node scripts/testar-apk.mjs android/app/build/outputs/apk/debug/app-debug.apk
       - uses: actions/upload-artifact@v5
         if: always()
-        with: { name: capturas, path: capturas, if-no-files-found: ignore }
+        with: { name: "capturas-${{ matrix.api }}", path: capturas, if-no-files-found: ignore }
 
   publicar:
     if: github.ref == 'refs/heads/main'

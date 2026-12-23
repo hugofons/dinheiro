@@ -1,7 +1,8 @@
 import Dexie, { type EntityTable, type Transaction } from 'dexie';
 import { saldoConta } from '../dominio/contas';
 import { hojeISO } from '../dominio/datas';
-import { migrarCor, NOTA_MAX, PALETA, type Acerto, type Categoria, type Conta, type Movimento, type Tipo } from '../dominio/tipos';
+import { mesDoFixo, proximaData } from '../dominio/fixos';
+import { migrarCor, NOTA_MAX, PALETA, type Acerto, type Categoria, type Conta, type Fixo, type Movimento, type Tipo } from '../dominio/tipos';
 
 type Config = { chave: string; valor: unknown };
 
@@ -11,6 +12,7 @@ export const db = new Dexie('dinheiro') as Dexie & {
   config: EntityTable<Config, 'chave'>;
   contas: EntityTable<Conta, 'id'>;
   acertos: EntityTable<Acerto, 'id'>;
+  fixos: EntityTable<Fixo, 'id'>;
 };
 
 db.version(1).stores({
@@ -39,6 +41,9 @@ db.version(3)
       if (!m.contaId) m.contaId = id;
     });
   });
+
+// v4: movimentos fixos (repetem-se todos os meses).
+db.version(4).stores({ fixos: 'id' });
 
 export const novoId = () => crypto.randomUUID();
 
@@ -78,15 +83,17 @@ export async function contaPorDefeito(): Promise<string> {
   return guardarConta({ nome: 'Conta principal', tipo: 'ordem', cor: PALETA[3], arquivada: false });
 }
 
-export type NovoMovimento = Omit<Movimento, 'id' | 'criadoEm'> & { id?: string };
+export type NovoMovimento = Omit<Movimento, 'id' | 'criadoEm'> & { id?: string; criadoEm?: number };
 
-export async function guardarMovimento(m: NovoMovimento): Promise<string> {
+export async function guardarMovimento(m: NovoMovimento, lembrar = true): Promise<string> {
   const anterior = m.id ? await db.movimentos.get(m.id) : undefined;
   const id = m.id ?? novoId();
-  const mov: Movimento = { ...m, id, nota: m.nota.trim().slice(0, NOTA_MAX), criadoEm: anterior?.criadoEm ?? Date.now() };
+  const mov: Movimento = { ...m, id, nota: m.nota.trim().slice(0, NOTA_MAX), criadoEm: m.criadoEm ?? anterior?.criadoEm ?? Date.now() };
+  if (!mov.fixoId && anterior?.fixoId) mov.fixoId = anterior.fixoId;
   if (mov.tipo !== 'transferencia') delete mov.contaDestinoId;
   else mov.categoriaId = '';
   await db.movimentos.put(mov);
+  if (!lembrar) return id;
   if (m.tipo !== 'transferencia') await gravarConfig(`ultimaCategoria:${m.tipo}`, m.categoriaId);
   await gravarConfig('ultimaConta', m.contaId);
   return id;
@@ -128,13 +135,76 @@ export async function atualizarSaldos(novos: { contaId: string; saldoCent: numbe
     const acertos = await db.acertos.toArray();
     const agora = Date.now();
     const alteradas: { contaId: string; diferenca: number }[] = [];
-    for (const [i, n] of novos.entries()) {
+    for (const n of novos) {
       const atual = saldoConta(n.contaId, movs, acertos, data);
       if (atual === n.saldoCent) continue;
-      await db.acertos.add({ id: novoId(), contaId: n.contaId, data, saldoCent: n.saldoCent, criadoEm: agora + i });
+      await db.acertos.add({ id: novoId(), contaId: n.contaId, data, saldoCent: n.saldoCent, criadoEm: agora });
       alteradas.push({ contaId: n.contaId, diferenca: n.saldoCent - atual });
     }
     return alteradas;
+  });
+}
+
+/** Deixa de mostrar esta diferença. Se mais tarde aparecer outra maior na mesma conta e dia, só mostra o que sobra. */
+export async function ignorarDiferenca(acertoId: string, valorCent: number): Promise<void> {
+  const a = await db.acertos.get(acertoId);
+  if (a) await db.acertos.update(acertoId, { ignoradoCent: (a.ignoradoCent ?? 0) + valorCent });
+}
+
+export type NovoFixo = Omit<Fixo, 'id' | 'desde' | 'ultimoMes'> & { id?: string; ultimoMes?: string };
+
+export async function guardarFixo(f: NovoFixo): Promise<string> {
+  const anterior = f.id ? await db.fixos.get(f.id) : undefined;
+  const id = f.id ?? novoId();
+  // Mudar o dia ou voltar a ativar conta a partir de hoje, para não criar meses passados.
+  const mantem = anterior && anterior.dia === f.dia && anterior.ativo;
+  const fixo: Fixo = {
+    ...f,
+    id,
+    nota: f.nota.trim().slice(0, NOTA_MAX),
+    desde: mantem ? anterior.desde : hojeISO(),
+    ultimoMes: f.ultimoMes ?? anterior?.ultimoMes ?? '',
+  };
+  if (fixo.tipo !== 'transferencia') delete fixo.contaDestinoId;
+  else fixo.categoriaId = '';
+  await db.fixos.put(fixo);
+  return id;
+}
+
+export async function apagarFixo(id: string): Promise<void> {
+  await db.fixos.delete(id);
+}
+
+/** Guarda um movimento novo e deixa-o a repetir-se todos os meses, a partir do mês seguinte. */
+export async function guardarComRepeticao(m: NovoMovimento): Promise<void> {
+  await db.transaction('rw', db.movimentos, db.fixos, db.config, async () => {
+    const fixoId = await guardarFixo({
+      tipo: m.tipo, valorCent: m.valorCent, categoriaId: m.categoriaId, contaId: m.contaId, contaDestinoId: m.contaDestinoId,
+      nota: m.nota, dia: Number(m.data.slice(8, 10)), ativo: true, ultimoMes: m.data.slice(0, 7),
+    });
+    await guardarMovimento({ ...m, fixoId });
+  });
+}
+
+/** Cria os movimentos fixos que já deviam ter entrado até hoje. Pode correr as vezes que for preciso. */
+export async function lancarFixos(hoje = hojeISO()): Promise<number> {
+  return db.transaction('rw', db.movimentos, db.fixos, async () => {
+    let criados = 0;
+    for (const f of await db.fixos.toArray()) {
+      if (!f.ativo) continue;
+      let ultimoMes = f.ultimoMes;
+      for (let data = proximaData({ ...f, ultimoMes }); data <= hoje; data = proximaData({ ...f, ultimoMes })) {
+        ultimoMes = mesDoFixo(data);
+        const id = `fixo:${f.id}:${ultimoMes}`;
+        if (await db.movimentos.get(id)) continue;
+        const mov: Movimento = { id, tipo: f.tipo, valorCent: f.valorCent, categoriaId: f.categoriaId, contaId: f.contaId, data, nota: f.nota, criadoEm: Date.now(), fixoId: f.id };
+        if (f.contaDestinoId) mov.contaDestinoId = f.contaDestinoId;
+        await db.movimentos.add(mov);
+        criados++;
+      }
+      if (ultimoMes !== f.ultimoMes) await db.fixos.update(f.id, { ultimoMes });
+    }
+    return criados;
   });
 }
 

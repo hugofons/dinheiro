@@ -1,13 +1,14 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { Icone } from './componentes/Icone';
-import { db } from './dados/db';
+import { db, lancarFixos } from './dados/db';
+import type { PorExplicar } from './dominio/contas';
 import { chaveMes, mesAtual, mesDe, type Mes } from './dominio/datas';
 import type { Movimento } from './dominio/tipos';
 import { Contas } from './ecras/Contas';
 import { Definicoes } from './ecras/Definicoes';
 import { Evolucao } from './ecras/Evolucao';
-import { FormMovimento } from './ecras/FormMovimento';
+import { FormMovimento, type Guardado } from './ecras/FormMovimento';
 import { MesEcra } from './ecras/Mes';
 
 type Separador = 'mes' | 'contas' | 'evolucao' | 'definicoes';
@@ -25,18 +26,37 @@ const ecraPedido = new URLSearchParams(location.search).get('ecra');
 export function App() {
   const [sep, setSep] = useState<Separador>(SEPARADORES.some(([id]) => id === ecraPedido) ? (ecraPedido as Separador) : 'mes');
   const [mes, setMes] = useState<Mes>(mesAtual());
-  const [form, setForm] = useState<{ movimento?: Movimento } | null>(ecraPedido === 'novo' ? {} : null);
+  const [form, setForm] = useState<{ movimento?: Movimento; explicar?: PorExplicar } | null>(ecraPedido === 'novo' ? {} : null);
+
+  const [contaId, setContaId] = useState(''); // filtro do ecrã Mês
+
+  // O atalho "Novo gasto" abre com ?ecra=novo; tira-se do endereço para não voltar a abrir ao recarregar.
+  useEffect(() => {
+    if (ecraPedido === 'novo') history.replaceState(null, '', location.pathname);
+  }, []);
+
+  // Os fixos também entram quando a app volta a ficar visível, porque pode ficar dias aberta em segundo plano.
+  useEffect(() => {
+    const ver = () => { if (!document.hidden) lancarFixos().catch(() => {}); };
+    document.addEventListener('visibilitychange', ver);
+    return () => document.removeEventListener('visibilitychange', ver);
+  }, []);
 
   const movimentos = useLiveQuery(() => db.movimentos.toArray(), [], undefined);
   const categorias = useLiveQuery(() => db.categorias.toArray().then((cs) => cs.sort((a, b) => a.ordem - b.ordem)), [], undefined);
   const contas = useLiveQuery(() => db.contas.orderBy('ordem').toArray(), [], undefined);
   const acertos = useLiveQuery(() => db.acertos.toArray(), [], undefined);
 
-  if (!movimentos || !categorias || !contas || !acertos) return <div class="a-carregar" />;
+  const fixos = useLiveQuery(() => db.fixos.toArray(), [], undefined);
 
-  const fecharForm = (dataGuardada?: string) => {
+  if (!fixos || !movimentos || !categorias || !contas || !acertos) return <div class="a-carregar" />;
+
+  const fecharForm = (guardado?: Guardado) => {
     setForm(null);
-    if (dataGuardada) setMes(mesDe(dataGuardada));
+    if (!guardado) return;
+    setMes(mesDe(guardado.data));
+    // O que se acabou de guardar tem de ficar à vista.
+    if (contaId && !guardado.contas.includes(contaId)) setContaId('');
   };
 
   const indice = SEPARADORES.findIndex(([id]) => id === sep);
@@ -57,11 +77,12 @@ export function App() {
       <main class="conteudo" key={sep === 'mes' ? `mes-${chaveMes(mes)}` : sep}>
         {sep === 'mes' && (
           <MesEcra mes={mes} setMes={setMes} {...dados}
+            contaId={contaId} setContaId={setContaId} explicar={(p) => setForm({ explicar: p })}
             abrir={(m) => setForm({ movimento: m })} irDefinicoes={() => setSep('definicoes')} />
         )}
-        {sep === 'contas' && <Contas {...dados} />}
+        {sep === 'contas' && <Contas {...dados} verConta={(id) => { setContaId(id); setMes(mesAtual()); setSep('mes'); }} irMes={() => { setContaId(''); setMes(mesAtual()); setSep('mes'); }} />}
         {sep === 'evolucao' && <Evolucao {...dados} />}
-        {sep === 'definicoes' && <Definicoes {...dados} />}
+        {sep === 'definicoes' && <Definicoes {...dados} fixos={fixos} />}
       </main>
 
       {(sep === 'mes' || sep === 'evolucao') && (
@@ -80,7 +101,8 @@ export function App() {
         ))}
       </nav>
 
-      {form && <FormMovimento movimento={form.movimento} categorias={categorias} contas={contas} fechar={fecharForm} />}
+      {form && <FormMovimento movimento={form.movimento} explicar={form.explicar} contaInicial={sep === 'mes' && !contas.find((c) => c.id === contaId)?.arquivada ? contaId || undefined : undefined}
+        movimentos={movimentos} acertos={acertos} categorias={categorias} contas={contas} fechar={fecharForm} />}
     </div>
   );
 }

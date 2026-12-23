@@ -279,3 +279,7 @@
 [data-tema='rubi'] .barra button span { font-size: 0.7rem; }
 [data-tema='rubi'] .aviso-ok { background: var(--lg-reflexo), rgb(111 214 189 / 0.12); color: #c9f5e9; }
 [data-tema='rubi'] .mov-icone { color: var(--secundaria); }
+
+/* Folhas abertas dentro de um ecrã: a animação de entrada dos cartões (com opacidade) impediria o vidro de desfocar o que está por trás. */
+[data-tema='rubi'] .conteudo > .folha-fundo:not(.saindo) { animation: aparecer 150ms ease-out; }
+[data-tema='rubi'] .conteudo > .folha-fundo.saindo { animation: desaparecer 0.22s ease-in forwards; }

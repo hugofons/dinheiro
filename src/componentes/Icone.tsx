@@ -14,6 +14,8 @@ const CAMINHOS = {
   notas: 'M2 7h20v10H2zM12 12m-2.5 0a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M5 10v4M19 10v4',
   cartao: 'M2 6h20v12H2zM2 10h20M6 15h4',
   investimento: 'M3 17l6-6 4 4 8-8M15 7h6v6',
+  editar: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',
+  repetir: 'M4 12V9a3 3 0 0 1 3-3h12M16 3l3 3-3 3M20 12v3a3 3 0 0 1-3 3H5M8 21l-3-3 3-3',
   transferencia: 'M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4',
 } as const;
 

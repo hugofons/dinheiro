@@ -1,10 +1,13 @@
 import { useLiveQuery } from 'dexie-react-hooks';
+import { FiltroConta } from '../componentes/EscolherConta';
 import { Icone } from '../componentes/Icone';
+import { CartaoPorExplicar } from '../componentes/PorExplicar';
 import { lerConfig } from '../dados/db';
-import { compararMeses, hojeISO, mesAtual, nomeDia, nomeMes, somarMeses, type Mes } from '../dominio/datas';
+import { efeito, porExplicar, type PorExplicar } from '../dominio/contas';
+import { chaveMes, compararMeses, hojeISO, mesAtual, nomeDia, nomeMes, somarMeses, type Mes } from '../dominio/datas';
 import { formatarEuros } from '../dominio/dinheiro';
 import { gastosPorCategoria, movimentosDoMes, totaisMes } from '../dominio/resumos';
-import type { Categoria, Conta, Movimento } from '../dominio/tipos';
+import type { Acerto, Categoria, Conta, Movimento } from '../dominio/tipos';
 
 const DIAS_COPIA = 30;
 
@@ -20,11 +23,17 @@ type Props = {
   movimentos: Movimento[];
   categorias: Categoria[];
   contas: Conta[];
+  acertos: Acerto[];
+  contaId: string; // '' = todas
+  setContaId: (id: string) => void;
+  explicar: (p: PorExplicar) => void;
   abrir: (m: Movimento) => void;
   irDefinicoes: () => void;
 };
 
-export function MesEcra({ mes, setMes, movimentos, categorias, contas, abrir, irDefinicoes }: Props) {
+export function MesEcra({ mes, setMes, movimentos: todos, categorias, contas, acertos, contaId, setContaId, explicar, abrir, irDefinicoes }: Props) {
+  const movimentos = contaId ? todos.filter((m) => m.contaId === contaId || m.contaDestinoId === contaId) : todos;
+  const faltam = porExplicar(contas, todos, acertos).filter((p) => p.data.startsWith(chaveMes(mes)) && (!contaId || p.contaId === contaId));
   const nomeConta = new Map(contas.map((c) => [c.id, c.nome]));
   const variasContas = contas.filter((c) => !c.arquivada).length > 1;
   const ultimaExportacao = useLiveQuery(() => lerConfig<number>('ultimaExportacao'), [], undefined);
@@ -44,12 +53,14 @@ export function MesEcra({ mes, setMes, movimentos, categorias, contas, abrir, ir
         <button class="icone-btn" aria-label="Mês seguinte" disabled={noAtual} onClick={() => setMes(somarMeses(mes, 1))}><Icone nome="direita" /></button>
       </header>
 
-      {precisaCopia(movimentos, ultimaExportacao) && (
+      {precisaCopia(todos, ultimaExportacao) && (
         <button class="aviso" onClick={irDefinicoes}>
           <Icone nome="aviso" />
           <span>Faz uma cópia de segurança dos teus dados</span>
         </button>
       )}
+
+      <FiltroConta contas={contas} valor={contaId} mudar={setContaId} />
 
       <section class="totais">
         <div class="total total-gastos">
@@ -68,8 +79,10 @@ export function MesEcra({ mes, setMes, movimentos, categorias, contas, abrir, ir
         </div>
       </section>
 
+      <CartaoPorExplicar lista={faltam} contas={contas} categorias={categorias} acertos={acertos} registar={explicar} />
+
       {dias.length === 0 ? (
-        <p class="vazio">Ainda não há movimentos neste mês.<br />Toca em <strong>+</strong> para registar o primeiro.</p>
+        <p class="vazio">Ainda não há movimentos {contaId && 'nesta conta '}neste mês.<br />Toca em <strong>+</strong> para registar o primeiro.</p>
       ) : (
         <>
           {porCat.length > 0 && (
@@ -100,6 +113,7 @@ export function MesEcra({ mes, setMes, movimentos, categorias, contas, abrir, ir
                 <ul class="movimentos">
                   {d.movs.map((m) => {
                     if (m.tipo === 'transferencia') {
+                      const sinal = contaId ? (efeito(m, contaId) < 0 ? '−' : '+') : '';
                       return (
                         <li key={m.id}>
                           <button class="movimento transferencia" onClick={() => abrir(m)}>
@@ -108,19 +122,19 @@ export function MesEcra({ mes, setMes, movimentos, categorias, contas, abrir, ir
                               <span>{nomeConta.get(m.contaId) ?? '?'} → {nomeConta.get(m.contaDestinoId ?? '') ?? '?'}</span>
                               <small>{m.nota || 'Transferência'}</small>
                             </span>
-                            <span class="num neutro">{formatarEuros(m.valorCent)}</span>
+                            <span class="num neutro">{sinal}{formatarEuros(m.valorCent)}</span>
                           </button>
                         </li>
                       );
                     }
                     const c = cats.get(m.categoriaId);
-                    const detalhe = [m.nota, variasContas ? nomeConta.get(m.contaId) : ''].filter(Boolean).join(' · ');
+                    const detalhe = [m.nota, variasContas && !contaId ? nomeConta.get(m.contaId) : ''].filter(Boolean).join(' · ');
                     return (
                       <li key={m.id}>
                         <button class="movimento" onClick={() => abrir(m)}>
                           <span class="bolinha" style={{ background: c?.cor, "--cor": c?.cor }} />
                           <span class="mov-texto">
-                            <span>{c?.nome ?? 'Sem categoria'}</span>
+                            <span class="mov-nome">{c?.nome ?? 'Sem categoria'}{m.fixoId && <span title="Todos os meses"><Icone nome="repetir" /></span>}</span>
                             {detalhe && <small>{detalhe}</small>}
                           </span>
                           <span class={`num ${m.tipo === 'receita' ? 'positivo' : ''}`}>

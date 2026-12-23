@@ -22,6 +22,22 @@ export interface Movimento {
   data: string; // AAAA-MM-DD
   nota: string;
   criadoEm: number;
+  fixoId?: string; // criado por um fixo
+}
+
+/** Movimento que se repete todos os meses. */
+export interface Fixo {
+  id: string;
+  tipo: TipoMovimento;
+  valorCent: number;
+  categoriaId: string; // '' nas transferências
+  contaId: string;
+  contaDestinoId?: string;
+  nota: string;
+  dia: number; // 1–31; nos meses mais curtos, o último dia
+  ativo: boolean;
+  desde: string; // AAAA-MM-DD: não cria nada antes desta data
+  ultimoMes: string; // 'AAAA-MM' do último mês já tratado, ou ''
 }
 
 export type TipoConta = 'ordem' | 'poupanca' | 'dinheiro' | 'cartao' | 'investimento';
@@ -49,6 +65,7 @@ export interface Acerto {
   contaId: string;
   data: string; // AAAA-MM-DD
   saldoCent: number; // pode ser negativo
+  ignoradoCent?: number; // parte da diferença que se decidiu não explicar
   criadoEm: number;
 }
 

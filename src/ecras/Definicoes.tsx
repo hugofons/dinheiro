@@ -1,39 +1,47 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useRef, useState } from 'preact/hooks';
-import { gravarConfig, guardarCategoria, lerConfig } from '../dados/db';
-import { importarCsv } from '../dados/importar';
+import { gravarConfig, guardarCategoria, lancarFixos, lerConfig } from '../dados/db';
+import { importarCsv, reporCopia } from '../dados/importar';
+import { gerarCopia } from '../dominio/copia';
 import { gerarCsv } from '../dominio/csv';
 import { hojeISO, isoParaPt } from '../dominio/datas';
-import { NOMES_CORES, PALETA, type Acerto, type Categoria, type Conta, type Movimento, type Tipo } from '../dominio/tipos';
+import { NOMES_CORES, PALETA, type Acerto, type Categoria, type Conta, type Fixo, type Movimento, type Tipo } from '../dominio/tipos';
+import { Fixos } from './Fixos';
 
-type Props = { movimentos: Movimento[]; categorias: Categoria[]; contas: Conta[]; acertos: Acerto[] };
+type Props = { movimentos: Movimento[]; categorias: Categoria[]; contas: Conta[]; acertos: Acerto[]; fixos: Fixo[] };
 
 type Edicao = { id?: string; nome: string; tipo: Tipo; cor: string; escondida: boolean };
 
-export function Definicoes({ movimentos, categorias, contas, acertos }: Props) {
+export function Definicoes({ movimentos, categorias, contas, acertos, fixos }: Props) {
   const ultima = useLiveQuery(() => lerConfig<number>('ultimaExportacao'), [], undefined);
   const [edicao, setEdicao] = useState<Edicao | null>(null);
   const [erroNome, setErroNome] = useState('');
   const [mensagem, setMensagem] = useState<{ texto: string; erro?: boolean } | null>(null);
   const ficheiro = useRef<HTMLInputElement>(null);
 
-  async function exportar() {
-    const blob = new Blob([gerarCsv(movimentos, categorias, contas, acertos)], { type: 'text/csv;charset=utf-8' });
+  function descarregar(conteudo: string, tipo: string, extensao: string) {
+    const blob = new Blob([conteudo], { type: `${tipo};charset=utf-8` });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `mealheiro-${hojeISO()}.csv`;
+    a.download = `mealheiro-${hojeISO()}.${extensao}`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function guardarCopia() {
+    descarregar(gerarCopia({ contas, categorias, movimentos, acertos, fixos }), 'application/json', 'json');
     await gravarConfig('ultimaExportacao', Date.now());
-    setMensagem({ texto: `Exportados ${movimentos.length} movimentos.` });
+    setMensagem({ texto: `Cópia criada, com ${movimentos.length} movimentos e ${contas.length} ${contas.length === 1 ? 'conta' : 'contas'}. Guarda o ficheiro fora do telemóvel.` });
   }
 
   async function importar(f: File) {
     try {
-      const r = await importarCsv(await f.text());
-      if ('erro' in r) setMensagem({ texto: 'Este ficheiro não parece ser uma exportação da app.', erro: true });
+      const texto = await f.text();
+      const r = /^\uFEFF?\s*\{/.test(texto) ? await reporCopia(texto) : await importarCsv(texto);
+      if ('erro' in r) setMensagem({ texto: r.erro === 'versao' ? 'Esta cópia é de uma versão mais recente da app.' : 'Este ficheiro não parece ser uma cópia da app.', erro: true });
       else setMensagem({ texto: `${r.importados} importados, ${r.existentes} já existiam, ${r.invalidos} inválidos.` });
+      if (!('erro' in r)) await lancarFixos();
     } catch {
       setMensagem({ texto: 'Não foi possível importar. Tenta outra vez.', erro: true });
     }
@@ -59,6 +67,8 @@ export function Definicoes({ movimentos, categorias, contas, acertos }: Props) {
     <>
       <header class="cabecalho-simples"><h1>Definições</h1></header>
 
+      <Fixos fixos={fixos} categorias={categorias} contas={contas} />
+
       {(['despesa', 'receita'] as const).map((tipo) => (
         <section class="cartao" key={tipo}>
           <div class="cartao-topo">
@@ -81,13 +91,14 @@ export function Definicoes({ movimentos, categorias, contas, acertos }: Props) {
 
       <section class="cartao">
         <h2>Cópia de segurança</h2>
-        <p class="nota">Os teus dados ficam só neste telemóvel. Exporta uma cópia de vez em quando e guarda-a noutro sítio (Google Drive, email…).</p>
-        <p class="nota">Última exportação: <strong>{ultima ? isoParaPt(hojeISO(new Date(ultima))) : 'nunca'}</strong></p>
+        <p class="nota">Os teus dados ficam só neste telemóvel. A cópia leva tudo: movimentos, contas, categorias e fixos. Faz uma de vez em quando e guarda-a noutro sítio (Google Drive, email…).</p>
+        <p class="nota">Última cópia: <strong>{ultima ? isoParaPt(hojeISO(new Date(ultima))) : 'nunca'}</strong></p>
         <div class="acoes">
-          <button class="btn-secundario" onClick={() => ficheiro.current?.click()}>Importar CSV</button>
-          <button class="btn-principal" onClick={exportar}>Exportar CSV</button>
+          <button class="btn-secundario" onClick={() => ficheiro.current?.click()}>Repor cópia</button>
+          <button class="btn-principal" onClick={guardarCopia}>Guardar cópia</button>
         </div>
-        <input ref={ficheiro} type="file" accept=".csv,text/csv" hidden onChange={(e) => e.currentTarget.files?.[0] && importar(e.currentTarget.files[0])} />
+        <button class="btn-texto" onClick={() => descarregar(gerarCsv(movimentos, categorias, contas, acertos), 'text/csv', 'csv')}>Exportar para Excel (CSV)</button>
+        <input ref={ficheiro} type="file" accept=".json,.csv,application/json,text/csv" hidden onChange={(e) => e.currentTarget.files?.[0] && importar(e.currentTarget.files[0])} />
         {mensagem && <p class={mensagem.erro ? 'erro' : 'sucesso'} role="status">{mensagem.texto}</p>}
       </section>
 

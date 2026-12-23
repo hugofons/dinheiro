@@ -1,26 +1,19 @@
 import { useRef, useState } from 'preact/hooks';
+import { ICONE_CONTA } from '../componentes/EscolherConta';
 import { fecharComAnimacao, Folha } from '../componentes/Folha';
-import { Icone, type NomeIcone } from '../componentes/Icone';
+import { Icone } from '../componentes/Icone';
 import { atualizarSaldos, guardarConta } from '../dados/db';
 import { vibrar } from '../interacao';
-import { saldoConta, seriePatrimonio, totalContas } from '../dominio/contas';
-import { isoParaPt, mesAtual, nomeMesSo, somarMeses } from '../dominio/datas';
+import { porExplicar, saldoConta, seriePatrimonio, totalContas } from '../dominio/contas';
+import { hojeISO, isoParaPt, mesAtual, nomeMesSo, somarMeses } from '../dominio/datas';
 import { centParaTexto, formatarEuros, lerSaldo } from '../dominio/dinheiro';
-import { NOMES_CORES, PALETA, TIPOS_CONTA, type Acerto, type Categoria, type Conta, type Movimento, type TipoConta } from '../dominio/tipos';
+import { NOMES_CORES, PALETA, TIPOS_CONTA, type Acerto, type Categoria, type Conta, type Movimento } from '../dominio/tipos';
 
-type Props = { movimentos: Movimento[]; categorias: Categoria[]; contas: Conta[]; acertos: Acerto[] };
+type Props = { movimentos: Movimento[]; categorias: Categoria[]; contas: Conta[]; acertos: Acerto[]; verConta: (id: string) => void; irMes: () => void };
 
-export const ICONE_CONTA: Record<TipoConta, NomeIcone> = {
-  ordem: 'banco',
-  poupanca: 'cofre',
-  dinheiro: 'notas',
-  cartao: 'cartao',
-  investimento: 'investimento',
-};
+type Edicao = { id?: string; nome: string; tipo: Conta['tipo']; cor: string; arquivada: boolean };
 
-type Edicao = { id?: string; nome: string; tipo: TipoConta; cor: string; arquivada: boolean };
-
-export function Contas({ movimentos, contas, acertos }: Props) {
+export function Contas({ movimentos, contas, acertos, verConta, irMes }: Props) {
   const [atualizar, setAtualizar] = useState(false);
   const [edicao, setEdicao] = useState<Edicao | null>(null);
   const [aviso, setAviso] = useState<string[] | null>(null);
@@ -37,23 +30,28 @@ export function Contas({ movimentos, contas, acertos }: Props) {
   const ultimoAcerto = (id: string) =>
     acertos.filter((a) => a.contaId === id).sort((a, b) => (a.data === b.data ? a.criadoEm - b.criadoEm : a.data < b.data ? -1 : 1)).pop();
 
+  const haPorExplicar = porExplicar(contas, movimentos, acertos).some((p) => p.data === hojeISO());
+
   const linha = (c: Conta) => {
     const saldo = porConta[c.id] ?? 0;
     const ultimo = ultimoAcerto(c.id);
     const parte = positivo > 0 && saldo > 0 ? Math.round((saldo / positivo) * 100) : 0;
     return (
       <li key={c.id}>
-        <button class="conta-linha" style={{ '--cor': c.cor }} onClick={() => setEdicao({ ...c })}>
+        <div class="conta-fila">
+        <button class="conta-linha" aria-label={`Ver movimentos de ${c.nome}`} style={{ '--cor': c.cor }} onClick={() => verConta(c.id)}>
           <span class="conta-icone"><Icone nome={ICONE_CONTA[c.tipo]} /></span>
           <span class="conta-texto">
             <span>{c.nome}</span>
-            <small>{ultimo ? `Atualizada a ${isoParaPt(ultimo.data)}` : 'Saldo por definir'}</small>
+            <small>{ultimo ? `Atualizada a ${isoParaPt(ultimo.data).slice(0, ultimo.data.slice(0, 4) === hojeISO().slice(0, 4) ? 5 : 10)}` : 'Saldo por definir'}</small>
           </span>
           <span class="conta-valor">
             <strong class={`num ${saldo < 0 ? 'negativo' : ''}`}>{formatarEuros(saldo)}</strong>
             {!c.arquivada && parte > 0 && <small>{parte}%</small>}
           </span>
         </button>
+        <button class="icone-btn" aria-label={`Editar ${c.nome}`} onClick={() => setEdicao({ ...c })}><Icone nome="editar" /></button>
+        </div>
         {!c.arquivada && <div class="barra-fundo"><div class="barra-cheia" style={{ width: `${parte}%`, background: c.cor, '--cor': c.cor }} /></div>}
       </li>
     );
@@ -77,8 +75,8 @@ export function Contas({ movimentos, contas, acertos }: Props) {
       </section>
 
       {aviso && (
-        <button class="aviso aviso-ok" onClick={() => setAviso(null)}>
-          <span>{aviso.map((l) => <span key={l} class="aviso-linha">{l}</span>)}</span>
+        <button class="aviso aviso-ok" onClick={() => { setAviso(null); if (haPorExplicar) irMes(); }}>
+          <span>{aviso.map((l) => <span key={l} class="aviso-linha">{l}</span>)}{haPorExplicar && <strong class="aviso-linha">Toca para dizer em quê.</strong>}</span>
         </button>
       )}
 
